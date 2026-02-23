@@ -1,0 +1,27 @@
+[project]
+name = "kokoro-dev"
+version = "0.1.0"
+description = "A minimal Kokoro TTS server that's easy to set up, run on a dev machine, and modify."
+readme = "README.md"
+requires-python = ">=3.13"
+license = "MIT"
+keywords = ["kokoro", "tts", "fastapi", "openai-compatible", "mps", "apple-silicon", "streaming"]
+classifiers = [
+    "Development Status :: 3 - Alpha",
+    "Intended Audience :: Developers",
+    "License :: OSI Approved :: MIT License",
+    "Operating System :: MacOS",
+    "Programming Language :: Python :: 3",
+    "Programming Language :: Python :: 3.13",
+    "Topic :: Multimedia :: Sound/Audio :: Speech",
+    "Topic :: Internet :: WWW/HTTP :: WSGI :: Application",
+]
+dependencies = [
+    "fastapi>=0.129.0",
+    "kokoro>=0.9.4",
+    "lameenc>=1.8.1",
+    "numpy>=2.4.2",
+    "soundfile>=0.13.1",
+    "torch>=2.10.0",
+    "uvicorn[standard]>=0.41.0",
+]

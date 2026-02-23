@@ -1,0 +1,412 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>kokoro-dev test</title>
+    <style>
+      :root {
+        --bg-page-start: #f6f3ea;
+        --bg-page-end: #dde8d7;
+        --bg-panel: #fffcf3cc;
+        --bg-input: #fffefa;
+        --bg-code: #18211d;
+        --bg-audio: #eff4ed;
+
+        --text-primary: #1f2723;
+        --text-muted: #55635c;
+        --text-label: #44524b;
+        --text-note: #4f5c56;
+        --text-status: #33423a;
+        --text-code: #d9f8e8;
+        --text-btn: #f4fbf7;
+
+        --border-panel: #cfd8c5;
+        --border-input: #b9c8bc;
+        --border-code: #24332d;
+
+        --btn-primary-start: #21573d;
+        --btn-primary-end: #1f6f4b;
+        --btn-secondary-start: #204f72;
+        --btn-secondary-end: #184f89;
+
+        --shadow-panel: 0 24px 60px rgba(27, 53, 42, 0.16);
+        --radius: 18px;
+        --radius-sm: 12px;
+      }
+
+      * {
+        box-sizing: border-box;
+      }
+
+      body {
+        margin: 0;
+        min-height: 100vh;
+        font-family: "Avenir Next", "Trebuchet MS", "Segoe UI", sans-serif;
+        color: var(--text-primary);
+        background:
+          radial-gradient(1200px 500px at 90% -10%, #d4e6b8 0%, transparent 60%),
+          radial-gradient(900px 480px at -5% 110%, #c9dfef 0%, transparent 65%),
+          linear-gradient(135deg, var(--bg-page-start), var(--bg-page-end));
+        display: grid;
+        place-items: start center;
+        padding: 24px;
+      }
+
+      .wrap {
+        width: min(960px, 100%);
+        animation: rise 480ms ease-out;
+      }
+
+      .hero {
+        background: var(--bg-panel);
+        backdrop-filter: blur(4px);
+        border: 1px solid var(--border-panel);
+        box-shadow: var(--shadow-panel);
+        border-radius: var(--radius);
+        padding: 22px;
+      }
+
+      h1 {
+        margin: 0 0 6px;
+        letter-spacing: 0.4px;
+        font-size: clamp(1.5rem, 2.5vw, 2.2rem);
+      }
+
+      .sub {
+        margin: 0;
+        color: var(--text-muted);
+        line-height: 1.45;
+      }
+
+      .grid {
+        margin-top: 18px;
+        display: grid;
+        grid-template-columns: 1.1fr 0.9fr;
+        gap: 16px;
+      }
+
+      .panel {
+        background: var(--bg-panel);
+        border: 1px solid var(--border-panel);
+        border-radius: var(--radius);
+        box-shadow: var(--shadow-panel);
+        padding: 16px;
+      }
+
+      .field {
+        display: grid;
+        gap: 6px;
+        margin-bottom: 12px;
+      }
+
+      label {
+        font-size: 0.86rem;
+        text-transform: uppercase;
+        letter-spacing: 0.08em;
+        color: var(--text-label);
+      }
+
+      input,
+      select,
+      textarea,
+      button {
+        font: inherit;
+      }
+
+      input,
+      select,
+      textarea {
+        width: 100%;
+        border: 1px solid var(--border-input);
+        border-radius: var(--radius-sm);
+        padding: 10px 12px;
+        background: var(--bg-input);
+      }
+
+      textarea {
+        min-height: 88px;
+        resize: vertical;
+      }
+
+      .action-row {
+        display: grid;
+        grid-template-columns: repeat(2, minmax(0, 1fr));
+        gap: 10px;
+      }
+
+      button {
+        border: 0;
+        border-radius: var(--radius-sm);
+        padding: 11px 12px;
+        color: var(--text-btn);
+        font-weight: 600;
+        cursor: pointer;
+        transition: transform 140ms ease, filter 140ms ease;
+      }
+
+      button:disabled {
+        opacity: 0.55;
+        cursor: wait;
+      }
+
+      button:hover:not(:disabled) {
+        transform: translateY(-1px);
+        filter: brightness(1.06);
+      }
+
+      .btn-primary {
+        background: linear-gradient(135deg, var(--btn-primary-start), var(--btn-primary-end));
+      }
+
+      .btn-secondary {
+        background: linear-gradient(135deg, var(--btn-secondary-start), var(--btn-secondary-end));
+      }
+
+      .audio-grid {
+        margin-top: 12px;
+        display: grid;
+        gap: 10px;
+      }
+
+      audio {
+        width: 100%;
+        border-radius: var(--radius-sm);
+        background: var(--bg-audio);
+      }
+
+      .status {
+        margin-top: 10px;
+        min-height: 1.3em;
+        color: var(--text-status);
+        font-size: 0.95rem;
+      }
+
+      .code {
+        margin-top: 10px;
+      }
+
+      pre {
+        margin: 0;
+        overflow-x: auto;
+        border-radius: var(--radius-sm);
+        border: 1px solid var(--border-code);
+        background: var(--bg-code);
+        color: var(--text-code);
+        padding: 12px;
+        font-family: "IBM Plex Mono", "Menlo", "Consolas", monospace;
+        font-size: 0.82rem;
+        line-height: 1.4;
+      }
+
+      .code h3,
+      .panel h2 {
+        margin: 0 0 8px;
+        font-size: 1rem;
+      }
+
+      .note {
+        margin-top: 8px;
+        color: var(--text-note);
+        font-size: 0.88rem;
+      }
+
+      @keyframes rise {
+        from {
+          opacity: 0;
+          transform: translateY(10px);
+        }
+        to {
+          opacity: 1;
+          transform: translateY(0);
+        }
+      }
+
+      @media (max-width: 900px) {
+        .grid {
+          grid-template-columns: 1fr;
+        }
+      }
+    </style>
+  </head>
+  <body>
+    <div class="wrap">
+      <section class="hero">
+        <h1>kokoro-dev playback test</h1>
+        <p class="sub">
+          Generate and play short and long samples in-browser. This page uses the same JSON API shape
+          as OpenAI-style TTS clients.
+        </p>
+      </section>
+
+      <section class="grid">
+        <article class="panel">
+          <h2>Controls</h2>
+          <div class="field">
+            <label for="endpoint">Endpoint</label>
+            <input id="endpoint" value="/v1/audio/speech" />
+          </div>
+
+          <div class="field">
+            <label for="voice">Voice</label>
+            <select id="voice">
+              <option value="af_heart">af_heart</option>
+              <option value="af_bella">af_bella</option>
+              <option value="af_nicole">af_nicole</option>
+              <option value="af_sarah">af_sarah</option>
+              <option value="af_sky">af_sky</option>
+              <option value="am_adam">am_adam</option>
+              <option value="am_michael">am_michael</option>
+              <option value="bf_emma">bf_emma</option>
+              <option value="bf_isabella">bf_isabella</option>
+              <option value="bm_george">bm_george</option>
+              <option value="bm_lewis">bm_lewis</option>
+            </select>
+          </div>
+
+          <input id="format" type="hidden" value="mp3" />
+
+          <div class="field">
+            <label for="speed">Speed</label>
+            <input id="speed" type="number" min="0.5" max="2" step="0.05" value="1.0" />
+          </div>
+
+          <div class="field">
+            <label for="shortText">Short Message</label>
+            <textarea id="shortText">Hello from kokoro-dev. This is the short playback sample.</textarea>
+          </div>
+
+          <div class="field">
+            <label for="longText">Long Message</label>
+            <textarea id="longText">This is the long playback sample. It is intentionally longer so you can evaluate startup latency, segmentation, and audio continuity. Sentence-level chunking should make playback start faster. You can also try different voices and speed settings to hear the differences in timbre and pacing.</textarea>
+          </div>
+
+          <div class="action-row">
+            <button id="playShort" class="btn-primary">Play Short Sample</button>
+            <button id="playLong" class="btn-secondary">Play Long Sample</button>
+          </div>
+
+          <div class="audio-grid">
+            <audio id="shortAudio" controls preload="none"></audio>
+            <audio id="longAudio" controls preload="none"></audio>
+          </div>
+
+          <div id="status" class="status"></div>
+          <p class="note">Tip: if this page is served from <code>/test.html</code>, relative endpoint <code>/v1/audio/speech</code> works without CORS setup.</p>
+        </article>
+
+        <article class="panel">
+          <div class="code">
+            <h3>Browser JS (used by this page)</h3>
+            <pre id="browserCode"></pre>
+          </div>
+          <div class="code">
+            <h3>Node Streaming Sample</h3>
+            <pre id="nodeCode"></pre>
+          </div>
+        </article>
+      </section>
+    </div>
+
+    <script>
+      const shortButton = document.getElementById("playShort");
+      const longButton = document.getElementById("playLong");
+      const statusEl = document.getElementById("status");
+
+      const browserCode = String.raw`async function synthesizeToAudio(text, audioEl) {
+  const response = await fetch("/v1/audio/speech", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({
+      model: "kokoro",
+      input: text,
+      voice: "af_heart",
+      response_format: "mp3",
+      speed: 1.0
+    })
+  });
+
+  if (!response.ok) throw new Error(await response.text());
+  const blob = await response.blob();
+  audioEl.src = URL.createObjectURL(blob);
+  await audioEl.play();
+}`;
+
+      const nodeCode = String.raw`import fs from "node:fs";
+
+const response = await fetch("http://localhost:8880/v1/audio/speech", {
+  method: "POST",
+  headers: { "Content-Type": "application/json" },
+  body: JSON.stringify({
+    model: "kokoro",
+    input: "First sentence. Second sentence. Third sentence.",
+    voice: "af_heart",
+    response_format: "mp3"
+  })
+});
+
+if (!response.ok || !response.body) {
+  throw new Error(\`TTS request failed: \${response.status}\`);
+}
+
+const out = fs.createWriteStream("streamed.mp3");
+for await (const chunk of response.body) {
+  out.write(chunk);
+}
+out.end();`;
+
+      document.getElementById("browserCode").textContent = browserCode;
+      document.getElementById("nodeCode").textContent = nodeCode;
+
+      async function synthesize(text, audioEl, label) {
+        const endpoint = document.getElementById("endpoint").value.trim() || "/v1/audio/speech";
+        const voice = document.getElementById("voice").value;
+        const responseFormat = document.getElementById("format").value;
+        const speed = Number(document.getElementById("speed").value || "1.0");
+
+        shortButton.disabled = true;
+        longButton.disabled = true;
+        statusEl.textContent = `Generating ${label} sample...`;
+
+        try {
+          const response = await fetch(endpoint, {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({
+              model: "kokoro",
+              input: text,
+              voice,
+              response_format: responseFormat,
+              speed,
+            }),
+          });
+
+          if (!response.ok) {
+            throw new Error(await response.text());
+          }
+
+          const blob = await response.blob();
+          audioEl.src = URL.createObjectURL(blob);
+          await audioEl.play();
+          statusEl.textContent = `${label} sample is playing.`;
+        } catch (error) {
+          const message = error instanceof Error ? error.message : String(error);
+          statusEl.textContent = `Request failed: ${message}`;
+        } finally {
+          shortButton.disabled = false;
+          longButton.disabled = false;
+        }
+      }
+
+      shortButton.addEventListener("click", () => {
+        const text = document.getElementById("shortText").value.trim();
+        synthesize(text, document.getElementById("shortAudio"), "Short");
+      });
+
+      longButton.addEventListener("click", () => {
+        const text = document.getElementById("longText").value.trim();
+        synthesize(text, document.getElementById("longAudio"), "Long");
+      });
+    </script>
+  </body>
+</html>
