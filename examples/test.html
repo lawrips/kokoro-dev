@@ -29,6 +29,8 @@
         --btn-primary-end: #1f6f4b;
         --btn-secondary-start: #204f72;
         --btn-secondary-end: #184f89;
+        --btn-stream-start: #7a4b13;
+        --btn-stream-end: #bb6c18;
 
         --shadow-panel: 0 24px 60px rgba(27, 53, 42, 0.16);
         --radius: 18px;
@@ -135,6 +137,11 @@
         gap: 10px;
       }
 
+      .action-stack {
+        display: grid;
+        gap: 10px;
+      }
+
       button {
         border: 0;
         border-radius: var(--radius-sm);
@@ -161,6 +168,10 @@
 
       .btn-secondary {
         background: linear-gradient(135deg, var(--btn-secondary-start), var(--btn-secondary-end));
+      }
+
+      .btn-stream {
+        background: linear-gradient(135deg, var(--btn-stream-start), var(--btn-stream-end));
       }
 
       .audio-grid {
@@ -234,19 +245,14 @@
       <section class="hero">
         <h1>kokoro-dev playback test</h1>
         <p class="sub">
-          Generate and play short and long samples in-browser. This page uses the same JSON API shape
-          as OpenAI-style TTS clients.
+          Compare the simple OpenAI-style speech endpoint with the segmented streaming extension.
+          The standard path is easiest for blob/file clients. The segmented path is for true progressive playback.
         </p>
       </section>
 
       <section class="grid">
         <article class="panel">
           <h2>Controls</h2>
-          <div class="field">
-            <label for="endpoint">Endpoint</label>
-            <input id="endpoint" value="/v1/audio/speech" />
-          </div>
-
           <div class="field">
             <label for="voice">Voice</label>
             <select id="voice">
@@ -281,9 +287,22 @@
             <textarea id="longText">This is the long playback sample. It is intentionally longer so you can evaluate startup latency, segmentation, and audio continuity. Sentence-level chunking should make playback start faster. You can also try different voices and speed settings to hear the differences in timbre and pacing.</textarea>
           </div>
 
-          <div class="action-row">
-            <button id="playShort" class="btn-primary">Play Short Sample</button>
-            <button id="playLong" class="btn-secondary">Play Long Sample</button>
+          <div class="action-stack">
+            <div>
+              <label>Standard Endpoint: <code>/v1/audio/speech</code></label>
+              <div class="action-row">
+                <button id="playShortBlob" class="btn-primary">Play Short Blob</button>
+                <button id="playLongBlob" class="btn-secondary">Play Long Blob</button>
+              </div>
+            </div>
+
+            <div>
+              <label>Segmented Endpoint: <code>/v1/audio/speech/segments</code></label>
+              <div class="action-row">
+                <button id="playShortSegments" class="btn-stream">Stream Short Segments</button>
+                <button id="playLongSegments" class="btn-stream">Stream Long Segments</button>
+              </div>
+            </div>
           </div>
 
           <div class="audio-grid">
@@ -292,16 +311,21 @@
           </div>
 
           <div id="status" class="status"></div>
-          <p class="note">Tip: if this page is served from <code>/test.html</code>, relative endpoint <code>/v1/audio/speech</code> works without CORS setup.</p>
+          <p class="note">Blob buttons download the full response and then play it through the HTML audio element.</p>
+          <p class="note">Segment buttons parse <code>multipart/mixed</code> parts from <code>/v1/audio/speech/segments</code> and schedule each segment with Web Audio as it arrives.</p>
         </article>
 
         <article class="panel">
           <div class="code">
-            <h3>Browser JS (used by this page)</h3>
-            <pre id="browserCode"></pre>
+            <h3>Browser Blob Sample</h3>
+            <pre id="browserBlobCode"></pre>
           </div>
           <div class="code">
-            <h3>Node Streaming Sample</h3>
+            <h3>Browser Segmented Streaming Sample</h3>
+            <pre id="browserSegmentCode"></pre>
+          </div>
+          <div class="code">
+            <h3>Node Standard Streaming Sample</h3>
             <pre id="nodeCode"></pre>
           </div>
         </article>
@@ -309,11 +333,28 @@
     </div>
 
     <script>
-      const shortButton = document.getElementById("playShort");
-      const longButton = document.getElementById("playLong");
+      const playShortBlobButton = document.getElementById("playShortBlob");
+      const playLongBlobButton = document.getElementById("playLongBlob");
+      const playShortSegmentsButton = document.getElementById("playShortSegments");
+      const playLongSegmentsButton = document.getElementById("playLongSegments");
+      const allButtons = [
+        playShortBlobButton,
+        playLongBlobButton,
+        playShortSegmentsButton,
+        playLongSegmentsButton
+      ];
       const statusEl = document.getElementById("status");
+      const shortAudioEl = document.getElementById("shortAudio");
+      const longAudioEl = document.getElementById("longAudio");
+      const textEncoder = new TextEncoder();
+      const textDecoder = new TextDecoder();
+      const boundaryBytes = textEncoder.encode("--kokoro-segment");
+      const headerSeparatorBytes = textEncoder.encode("\r\n\r\n");
+      let audioContext = null;
+      let scheduledSources = [];
+      let streamPlaybackToken = 0;
 
-      const browserCode = String.raw`async function synthesizeToAudio(text, audioEl) {
+      const browserBlobCode = String.raw`async function synthesizeToAudio(text, audioEl) {
   const response = await fetch("/v1/audio/speech", {
     method: "POST",
     headers: { "Content-Type": "application/json" },
@@ -330,6 +371,25 @@
   const blob = await response.blob();
   audioEl.src = URL.createObjectURL(blob);
   await audioEl.play();
+}`;
+
+      const browserSegmentCode = String.raw`async function synthesizeSegmented(text) {
+  const response = await fetch("/v1/audio/speech/segments", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({
+      model: "kokoro",
+      input: text,
+      voice: "af_heart",
+      response_format: "mp3",
+      speed: 1.0
+    })
+  });
+
+  if (!response.ok || !response.body) throw new Error(await response.text());
+
+  // Read multipart parts, decode each complete audio segment, and schedule
+  // them back-to-back with Web Audio as soon as they arrive.
 }`;
 
       const nodeCode = String.raw`import fs from "node:fs";
@@ -355,21 +415,144 @@ for await (const chunk of response.body) {
 }
 out.end();`;
 
-      document.getElementById("browserCode").textContent = browserCode;
+      document.getElementById("browserBlobCode").textContent = browserBlobCode;
+      document.getElementById("browserSegmentCode").textContent = browserSegmentCode;
       document.getElementById("nodeCode").textContent = nodeCode;
 
-      async function synthesize(text, audioEl, label) {
-        const endpoint = document.getElementById("endpoint").value.trim() || "/v1/audio/speech";
+      function setButtonsDisabled(disabled) {
+        allButtons.forEach(button => {
+          button.disabled = disabled;
+        });
+      }
+
+      function getAudioContext() {
+        if (!audioContext) {
+          audioContext = new (window.AudioContext || window.webkitAudioContext)();
+        }
+        if (audioContext.state === "suspended") {
+          audioContext.resume();
+        }
+        return audioContext;
+      }
+
+      function stopStreamPlayback() {
+        streamPlaybackToken += 1;
+        scheduledSources.forEach(source => {
+          try {
+            source.stop();
+          } catch (_error) {
+            // Already stopped.
+          }
+        });
+        scheduledSources = [];
+      }
+
+      function concatBytes(left, right) {
+        const combined = new Uint8Array(left.length + right.length);
+        combined.set(left, 0);
+        combined.set(right, left.length);
+        return combined;
+      }
+
+      function indexOfBytes(haystack, needle, start = 0) {
+        outer: for (let i = start; i <= haystack.length - needle.length; i += 1) {
+          for (let j = 0; j < needle.length; j += 1) {
+            if (haystack[i + j] !== needle[j]) continue outer;
+          }
+          return i;
+        }
+        return -1;
+      }
+
+      function parseHeaders(headerText) {
+        const headers = {};
+        headerText.split("\r\n").forEach(line => {
+          const idx = line.indexOf(":");
+          if (idx === -1) return;
+          headers[line.slice(0, idx).trim().toLowerCase()] = line.slice(idx + 1).trim();
+        });
+        return headers;
+      }
+
+      function parseMultipartParts(buffer) {
+        const parts = [];
+        let cursor = 0;
+
+        while (true) {
+          while (cursor + 1 < buffer.length && buffer[cursor] === 13 && buffer[cursor + 1] === 10) {
+            cursor += 2;
+          }
+
+          if (buffer.length - cursor < boundaryBytes.length + 2) break;
+
+          const boundaryIndex = indexOfBytes(buffer, boundaryBytes, cursor);
+          if (boundaryIndex === -1) {
+            return { parts, rest: buffer.slice(cursor) };
+          }
+          cursor = boundaryIndex;
+
+          const boundaryEnd = cursor + boundaryBytes.length;
+          if (buffer.length >= boundaryEnd + 2 && buffer[boundaryEnd] === 45 && buffer[boundaryEnd + 1] === 45) {
+            cursor = boundaryEnd + 2;
+            break;
+          }
+
+          if (buffer.length < boundaryEnd + 2) break;
+          if (buffer[boundaryEnd] !== 13 || buffer[boundaryEnd + 1] !== 10) break;
+
+          const headerStart = boundaryEnd + 2;
+          const headerEnd = indexOfBytes(buffer, headerSeparatorBytes, headerStart);
+          if (headerEnd === -1) break;
+
+          const headers = parseHeaders(textDecoder.decode(buffer.slice(headerStart, headerEnd)));
+          const contentLength = Number(headers["content-length"]);
+          if (!Number.isFinite(contentLength)) {
+            throw new Error("Multipart segment missing Content-Length");
+          }
+
+          const bodyStart = headerEnd + headerSeparatorBytes.length;
+          const bodyEnd = bodyStart + contentLength;
+          const trailerEnd = bodyEnd + 2;
+          if (buffer.length < trailerEnd) break;
+
+          parts.push({
+            headers,
+            audio: buffer.slice(bodyStart, bodyEnd),
+          });
+          cursor = trailerEnd;
+        }
+
+        return { parts, rest: buffer.slice(cursor) };
+      }
+
+      function scheduleSegment(audioBuffer, startAt) {
+        const ctx = getAudioContext();
+        const source = ctx.createBufferSource();
+        source.buffer = audioBuffer;
+        source.connect(ctx.destination);
+        scheduledSources.push(source);
+        const endTime = startAt + audioBuffer.duration;
+        const done = new Promise(resolve => {
+          source.onended = () => {
+            scheduledSources = scheduledSources.filter(item => item !== source);
+            resolve();
+          };
+        });
+        source.start(startAt);
+        return { endTime, done };
+      }
+
+      async function synthesizeBlob(text, audioEl, label) {
         const voice = document.getElementById("voice").value;
         const responseFormat = document.getElementById("format").value;
         const speed = Number(document.getElementById("speed").value || "1.0");
 
-        shortButton.disabled = true;
-        longButton.disabled = true;
-        statusEl.textContent = `Generating ${label} sample...`;
+        stopStreamPlayback();
+        statusEl.textContent = `Generating ${label} blob sample...`;
+        setButtonsDisabled(true);
 
         try {
-          const response = await fetch(endpoint, {
+          const response = await fetch("/v1/audio/speech", {
             method: "POST",
             headers: { "Content-Type": "application/json" },
             body: JSON.stringify({
@@ -386,26 +569,108 @@ out.end();`;
           }
 
           const blob = await response.blob();
+          audioEl.pause();
           audioEl.src = URL.createObjectURL(blob);
           await audioEl.play();
-          statusEl.textContent = `${label} sample is playing.`;
+          statusEl.textContent = `${label} blob sample is playing.`;
         } catch (error) {
           const message = error instanceof Error ? error.message : String(error);
           statusEl.textContent = `Request failed: ${message}`;
         } finally {
-          shortButton.disabled = false;
-          longButton.disabled = false;
+          setButtonsDisabled(false);
         }
       }
 
-      shortButton.addEventListener("click", () => {
+      async function synthesizeSegments(text, label) {
+        const voice = document.getElementById("voice").value;
+        const responseFormat = document.getElementById("format").value;
+        const speed = Number(document.getElementById("speed").value || "1.0");
+        stopStreamPlayback();
+        const token = streamPlaybackToken;
+        shortAudioEl.pause();
+        longAudioEl.pause();
+        statusEl.textContent = `Streaming ${label} sample by segment...`;
+        setButtonsDisabled(true);
+
+        let lastDone = null;
+        try {
+          const response = await fetch("/v1/audio/speech/segments", {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({
+              model: "kokoro",
+              input: text,
+              voice,
+              response_format: responseFormat,
+              speed,
+            }),
+          });
+
+          if (!response.ok || !response.body) {
+            throw new Error(await response.text());
+          }
+
+          const ctx = getAudioContext();
+          const reader = response.body.getReader();
+          let buffer = new Uint8Array(0);
+          let nextStartAt = ctx.currentTime + 0.06;
+          let segmentCount = 0;
+
+          while (true) {
+            const { done, value } = await reader.read();
+            if (token !== streamPlaybackToken) return;
+            if (value && value.byteLength > 0) {
+              buffer = concatBytes(buffer, value);
+              const parsed = parseMultipartParts(buffer);
+              buffer = parsed.rest;
+              for (const part of parsed.parts) {
+                if (token !== streamPlaybackToken) return;
+                segmentCount += 1;
+                const audioBuffer = await ctx.decodeAudioData(part.audio.slice().buffer);
+                const startAt = Math.max(ctx.currentTime + 0.06, nextStartAt);
+                const scheduled = scheduleSegment(audioBuffer, startAt);
+                nextStartAt = scheduled.endTime;
+                lastDone = scheduled.done;
+                statusEl.textContent = `Streaming ${label} sample... segment ${segmentCount}`;
+              }
+            }
+            if (done) break;
+          }
+
+          if (lastDone) {
+            await lastDone;
+          }
+          if (token === streamPlaybackToken) {
+            statusEl.textContent = `${label} segmented stream finished.`;
+          }
+        } catch (error) {
+          const message = error instanceof Error ? error.message : String(error);
+          statusEl.textContent = `Segmented stream failed: ${message}`;
+        } finally {
+          if (token === streamPlaybackToken) {
+            setButtonsDisabled(false);
+          }
+        }
+      }
+
+      playShortBlobButton.addEventListener("click", () => {
         const text = document.getElementById("shortText").value.trim();
-        synthesize(text, document.getElementById("shortAudio"), "Short");
+        synthesizeBlob(text, shortAudioEl, "Short");
       });
 
-      longButton.addEventListener("click", () => {
+      playLongBlobButton.addEventListener("click", () => {
         const text = document.getElementById("longText").value.trim();
-        synthesize(text, document.getElementById("longAudio"), "Long");
+        synthesizeBlob(text, longAudioEl, "Long");
+      });
+
+      playShortSegmentsButton.addEventListener("click", () => {
+        const text = document.getElementById("shortText").value.trim();
+        synthesizeSegments(text, "Short");
+      });
+
+      playLongSegmentsButton.addEventListener("click", () => {
+        const text = document.getElementById("longText").value.trim();
+        synthesizeSegments(text, "Long");
       });
     </script>
   </body>

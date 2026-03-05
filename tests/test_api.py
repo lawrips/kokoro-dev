@@ -74,6 +74,25 @@ class ApiTests(unittest.TestCase):
         self.assertEqual(len(calls), 1)
         self.assertEqual(calls[0]["split_pattern"], r"(?<=[.!?])\s+")
 
+    def test_speech_segment_stream(self):
+        def fake_pipe(*, text, voice, speed, split_pattern):
+            yield "g", "p", np.zeros(2400, dtype=np.float32)
+            yield "g", "p", np.ones(2400, dtype=np.float32) * 0.05
+
+        with patch("server.get_pipeline", return_value=fake_pipe):
+            response = self.client.post(
+                "/v1/audio/speech/segments",
+                json={"input": "Hello. World.", "response_format": "mp3"},
+            )
+
+        self.assertEqual(response.status_code, 200)
+        self.assertIn("multipart/mixed", response.headers["content-type"])
+        self.assertIn('boundary="kokoro-segment"', response.headers["content-type"])
+        self.assertIn(b"X-Segment-Index: 1", response.content)
+        self.assertIn(b"X-Segment-Index: 2", response.content)
+        self.assertIn(b"X-Segment-Duration-Ms:", response.content)
+        self.assertIn(b"--kokoro-segment--", response.content)
+
 
 if __name__ == "__main__":
     unittest.main()

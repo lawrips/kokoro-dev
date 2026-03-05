@@ -2,7 +2,7 @@
 
 A minimal [Kokoro TTS](https://github.com/hexgrad/kokoro) server that's easy to set up, run on a dev machine, and modify.
 
-Single-file server (~190 lines), OpenAI-compatible API, Apple Silicon GPU acceleration. Read the whole codebase in five minutes.
+Single-file server (~190 lines), OpenAI-style speech API, Apple Silicon GPU acceleration. Read the whole codebase in five minutes.
 
 ## Setup
 
@@ -30,7 +30,7 @@ curl -X POST http://localhost:8880/v1/audio/speech \
   --output test.mp3
 ```
 
-Or open `http://localhost:8880/test.html` for in-browser playback.
+Or open `http://localhost:8880/test.html` for in-browser playback demos including the segmented streaming endpoint.
 
 ## API
 
@@ -42,7 +42,27 @@ Or open `http://localhost:8880/test.html` for in-browser playback.
 - `response_format` (string, optional): default `"mp3"`. Also supports `wav`, `flac`.
 - `speed` (float, optional): default `1.0`.
 
-Returns a streaming audio response.
+OpenAI-style default speech endpoint.
+
+Returns a streaming audio response as a single continuous body. This is the simplest integration path for:
+
+- file downloads
+- blob playback
+- standard clients that expect one audio response
+
+It does not preserve explicit sentence boundaries for progressive browser playback.
+
+### `POST /v1/audio/speech/segments`
+
+Same request body as `/v1/audio/speech`.
+
+Returns a `multipart/mixed` response where each part is one complete encoded audio segment with explicit boundaries and metadata headers:
+
+- `Content-Type`: audio type for that segment
+- `X-Segment-Index`: 1-based segment number
+- `X-Segment-Duration-Ms`: segment duration in milliseconds
+
+This is a server-specific extension for true streaming clients that want to decode and schedule one segment at a time without guessing transport chunk boundaries.
 
 ### `GET /v1/audio/voices`
 
