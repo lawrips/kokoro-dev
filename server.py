@@ -92,6 +92,8 @@ AUDIO_CONTENT_TYPES = {
     "mp3": "audio/mpeg",
 }
 
+SEGMENT_BOUNDARY = "kokoro-segment"
+
 
 def _encode_wav_chunk(audio: np.ndarray) -> bytes:
     buf = io.BytesIO()
@@ -115,6 +117,76 @@ def _encode_mp3_chunk(audio: np.ndarray) -> bytes:
     return bytes(encoder.encode(pcm.tobytes()) + encoder.flush())
 
 
+def _validate_speech_request(req: SpeechRequest) -> str:
+    if not req.input.strip():
+        raise HTTPException(status_code=400, detail="input must not be empty")
+
+    fmt = req.response_format.lower()
+    if fmt not in AUDIO_CONTENT_TYPES:
+        raise HTTPException(status_code=400, detail=f"Unsupported format: {fmt}. Use: {list(AUDIO_CONTENT_TYPES)}")
+    return fmt
+
+
+def _iter_encoded_segments(req: SpeechRequest, fmt: str):
+    logger.info(
+        "Speech request model=%s voice=%s format=%s speed=%.2f chars=%s",
+        req.model,
+        req.voice,
+        fmt,
+        req.speed,
+        len(req.input),
+    )
+
+    pipe = get_pipeline()
+    encoders = {"wav": _encode_wav_chunk, "flac": _encode_flac_chunk, "mp3": _encode_mp3_chunk}
+    encode = encoders[fmt]
+
+    def generate():
+        t0 = time.monotonic()
+        seg_count = 0
+        with torch.inference_mode():
+            for _gs, _ps, audio in pipe(text=req.input, voice=req.voice, speed=req.speed, split_pattern=r'(?<=[.!?])\s+'):
+                if audio is None:
+                    continue
+                if isinstance(audio, torch.Tensor):
+                    audio = audio.detach().cpu().numpy()
+                seg_count += 1
+                duration_sec = len(audio) / SAMPLE_RATE
+                logger.info(
+                    "Segment %s at %.2fs (%.2fs audio)",
+                    seg_count,
+                    time.monotonic() - t0,
+                    duration_sec,
+                )
+                yield {
+                    "index": seg_count,
+                    "duration_sec": duration_sec,
+                    "audio": encode(audio),
+                }
+        logger.info("All %s segments done at %.2fs", seg_count, time.monotonic() - t0)
+
+    return generate()
+
+
+def _multipart_segment_stream(req: SpeechRequest, fmt: str):
+    content_type = AUDIO_CONTENT_TYPES[fmt]
+    boundary_bytes = SEGMENT_BOUNDARY.encode("ascii")
+    for segment in _iter_encoded_segments(req, fmt):
+        audio_bytes = segment["audio"]
+        header = (
+            b"--" + boundary_bytes + b"\r\n" +
+            f"Content-Type: {content_type}\r\n".encode("ascii") +
+            f"X-Segment-Index: {segment['index']}\r\n".encode("ascii") +
+            f"X-Segment-Duration-Ms: {int(segment['duration_sec'] * 1000)}\r\n".encode("ascii") +
+            f"Content-Length: {len(audio_bytes)}\r\n".encode("ascii") +
+            b"\r\n"
+        )
+        yield header
+        yield audio_bytes
+        yield b"\r\n"
+    yield b"--" + boundary_bytes + b"--\r\n"
+
+
 @app.on_event("startup")
 async def startup() -> None:
     if not WARMUP_ON_STARTUP:
@@ -128,45 +200,20 @@ async def startup() -> None:
 
 @app.post("/v1/audio/speech")
 def create_speech(req: SpeechRequest):
-    if not req.input.strip():
-        raise HTTPException(status_code=400, detail="input must not be empty")
-
-    fmt = req.response_format.lower()
-    if fmt not in AUDIO_CONTENT_TYPES:
-        raise HTTPException(status_code=400, detail=f"Unsupported format: {fmt}. Use: {list(AUDIO_CONTENT_TYPES)}")
-    logger.info(
-        "Speech request model=%s voice=%s format=%s speed=%.2f chars=%s",
-        req.model,
-        req.voice,
-        fmt,
-        req.speed,
-        len(req.input),
-    )
-
-    pipe = get_pipeline()
-
-    encoders = {"wav": _encode_wav_chunk, "flac": _encode_flac_chunk, "mp3": _encode_mp3_chunk}
-    encode = encoders[fmt]
+    fmt = _validate_speech_request(req)
 
     def generate():
-        t0 = time.monotonic()
-        seg_count = 0
-        with torch.inference_mode():
-            for _gs, _ps, audio in pipe(text=req.input, voice=req.voice, speed=req.speed, split_pattern=r'(?<=[.!?])\s+'):
-                if audio is not None:
-                    if isinstance(audio, torch.Tensor):
-                        audio = audio.detach().cpu().numpy()
-                    seg_count += 1
-                    logger.info(
-                        "Segment %s at %.2fs (%.2fs audio)",
-                        seg_count,
-                        time.monotonic() - t0,
-                        len(audio) / SAMPLE_RATE,
-                    )
-                    yield encode(audio)
-        logger.info(f"All {seg_count} segments done at {time.monotonic() - t0:.2f}s")
+        for segment in _iter_encoded_segments(req, fmt):
+            yield segment["audio"]
 
     return StreamingResponse(generate(), media_type=AUDIO_CONTENT_TYPES[fmt])
+
+
+@app.post("/v1/audio/speech/segments")
+def create_speech_segments(req: SpeechRequest):
+    fmt = _validate_speech_request(req)
+    media_type = f'multipart/mixed; boundary="{SEGMENT_BOUNDARY}"'
+    return StreamingResponse(_multipart_segment_stream(req, fmt), media_type=media_type)
 
 
 @app.get("/v1/audio/voices")
